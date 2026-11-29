@@ -1,14 +1,58 @@
-function loadImageElement(file) {
+const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|gif|heic|heif|avif|bmp)$/i;
+
+function isLikelyImageFile(file) {
+  if (!file) return false;
+  if (file.type?.startsWith('image/')) return true;
+  if (IMAGE_EXT_REGEX.test(file.name || '')) return true;
+  // Some Android gallery / Google Photos pickers leave file.type empty
+  if (!file.type || file.type === 'application/octet-stream') return file.size > 0;
+  return false;
+}
+
+function inferMimeType(file) {
+  if (file?.type?.startsWith('image/')) return file.type;
+  const name = (file?.name || '').toLowerCase();
+  if (name.endsWith('.png')) return 'image/png';
+  if (name.endsWith('.webp')) return 'image/webp';
+  if (name.endsWith('.heic') || name.endsWith('.heif')) return 'image/heic';
+  return 'image/jpeg';
+}
+
+function readAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Görsel dosyası okunamadı.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Görsel yüklenemedi.'));
-      img.src = reader.result;
-    };
+    reader.onload = () => resolve(String(reader.result || ''));
     reader.readAsDataURL(file);
+  });
+}
+
+function loadImageWithObjectUrl(file) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Görsel tarayıcıda açılamadı.'));
+    };
+    img.src = objectUrl;
+  });
+}
+
+function loadImageWithDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    readAsDataUrl(file)
+      .then((dataUrl) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Görsel yüklenemedi.'));
+        img.src = dataUrl;
+      })
+      .catch(reject);
   });
 }
 
@@ -34,14 +78,14 @@ export async function compressImageFile(
   file,
   { maxDimension = 800, quality = 0.8 } = {}
 ) {
-  if (!file || !file.type?.startsWith('image/')) {
+  if (!isLikelyImageFile(file)) {
     throw new Error('Lütfen geçerli bir görsel dosyası seçin.');
   }
 
   let bitmap = null;
-  let source;
-  let srcWidth;
-  let srcHeight;
+  let source = null;
+  let srcWidth = 0;
+  let srcHeight = 0;
 
   if (typeof createImageBitmap === 'function') {
     try {
@@ -55,10 +99,42 @@ export async function compressImageFile(
   }
 
   if (!source) {
-    const img = await loadImageElement(file);
-    source = img;
-    srcWidth = img.naturalWidth || img.width;
-    srcHeight = img.naturalHeight || img.height;
+    try {
+      const img = await loadImageWithObjectUrl(file);
+      source = img;
+      srcWidth = img.naturalWidth || img.width;
+      srcHeight = img.naturalHeight || img.height;
+    } catch {
+      try {
+        const img = await loadImageWithDataUrl(file);
+        source = img;
+        srcWidth = img.naturalWidth || img.width;
+        srcHeight = img.naturalHeight || img.height;
+      } catch {
+        source = null;
+      }
+    }
+  }
+
+  // Fallback for formats the browser can't draw onto canvas (e.g., HEIC on Android)
+  if (!source || !srcWidth || !srcHeight) {
+    if (file.size <= 3.2 * 1024 * 1024) {
+      const dataUrl = await readAsDataUrl(file);
+      const base64 = dataUrl.split(',')[1] || '';
+      const approxBytes = Math.round((base64.length * 3) / 4);
+      const sizeKB = Math.max(1, Math.round(approxBytes / 1024));
+      return {
+        dataUrl,
+        base64,
+        mimeType: inferMimeType(file),
+        sizeKB,
+        width: null,
+        height: null,
+      };
+    }
+    throw new Error(
+      'Bu fotoğraf formatı tarayıcıda işlenemedi veya boyutu çok büyük. Lütfen JPEG/PNG fotoğraf seçin.'
+    );
   }
 
   try {

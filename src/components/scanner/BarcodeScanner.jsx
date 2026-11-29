@@ -26,8 +26,6 @@ export default function BarcodeScanner({ userId, onAnalyzed }) {
   const readerDomId = useId().replace(/:/g, '_');
   const scannerRef = useRef(null);
   const isRunningRef = useRef(false);
-  const labelCameraRef = useRef(null);
-  const labelGalleryRef = useRef(null);
 
   const [scanning, setScanning] = useState(false);
   const [manualCode, setManualCode] = useState('');
@@ -174,8 +172,8 @@ export default function BarcodeScanner({ userId, onAnalyzed }) {
   }
 
   async function handleLabelFile(e) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+    const inputEl = e.target;
+    const file = inputEl.files?.[0];
     if (!file) return;
 
     setError('');
@@ -205,6 +203,7 @@ export default function BarcodeScanner({ userId, onAnalyzed }) {
       setError(err?.message || 'Etiket okunurken bir hata oluştu.');
     } finally {
       setLabelLoading(false);
+      inputEl.value = '';
     }
   }
 
@@ -281,22 +280,6 @@ export default function BarcodeScanner({ userId, onAnalyzed }) {
 
   return (
     <div className="space-y-4">
-      <input
-        ref={labelCameraRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={handleLabelFile}
-        className="hidden"
-      />
-      <input
-        ref={labelGalleryRef}
-        type="file"
-        accept="image/*"
-        onChange={handleLabelFile}
-        className="hidden"
-      />
-
       {!productResult && (
         <>
           <div className="space-y-2.5">
@@ -373,28 +356,41 @@ export default function BarcodeScanner({ userId, onAnalyzed }) {
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              disabled={labelLoading}
-              onClick={() => labelCameraRef.current?.click()}
-              className="py-2.5 px-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+            <label
+              className={`py-2.5 px-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                labelLoading ? 'opacity-60 pointer-events-none' : ''
+              }`}
             >
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                disabled={labelLoading}
+                onChange={handleLabelFile}
+                className="sr-only"
+              />
               {labelLoading ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Camera className="w-4 h-4" />
               )}
               Paket Arkasını Çek
-            </button>
-            <button
-              type="button"
-              disabled={labelLoading}
-              onClick={() => labelGalleryRef.current?.click()}
-              className="py-2.5 px-3 rounded-2xl bg-white border border-amber-300 text-amber-900 hover:bg-amber-100/60 text-xs font-semibold flex items-center justify-center gap-1.5"
+            </label>
+            <label
+              className={`py-2.5 px-3 rounded-2xl bg-white border border-amber-300 text-amber-900 hover:bg-amber-100/60 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                labelLoading ? 'opacity-60 pointer-events-none' : ''
+              }`}
             >
+              <input
+                type="file"
+                accept="image/*"
+                disabled={labelLoading}
+                onChange={handleLabelFile}
+                className="sr-only"
+              />
               <ImagePlus className="w-4 h-4" />
               Galeriden Seç
-            </button>
+            </label>
           </div>
         </div>
       )}
