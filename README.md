@@ -2,7 +2,7 @@
 
 **Denge**, günlük beslenme, makro ve su takibini saniyeler içinde zahmetsizce yapmanı sağlayan yapay zeka destekli modern bir Web/PWA uygulamasıdır.
 
-> **Canlı Uygulama:** *Vercel bağlantısı eklenecek*
+> **Canlı Uygulama:** [denge-app-tr.vercel.app](https://denge-app-tr.vercel.app)
 
 ---
 

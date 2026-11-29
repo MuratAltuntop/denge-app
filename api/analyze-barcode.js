@@ -33,7 +33,7 @@ export default async function handler(req, res) {
       {
         method: 'GET',
         headers: {
-          'User-Agent': 'DengeApp/1.0 (https://denge.vercel.app)',
+          'User-Agent': 'DengeApp/1.0 (https://denge-app-tr.vercel.app)',
           Accept: 'application/json',
         },
         signal: controller.signal,
