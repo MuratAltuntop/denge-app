@@ -86,14 +86,14 @@ export default function CalorieSummaryCard({ totals, profile }) {
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
             <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
               <Flame className={`w-3 h-3 ${isOver ? 'text-rose-500' : 'text-emerald-500'}`} />
-              {isOver ? 'Aşım' : 'Kalan'}
+              Alınan
             </div>
             <span
               className={`text-2xl font-extrabold tabular-nums leading-tight mt-0.5 ${
                 isOver ? 'text-rose-600' : 'text-slate-900'
               }`}
             >
-              {(isOver ? diff : remaining).toLocaleString('tr-TR')}
+              {consumedCalories.toLocaleString('tr-TR')}
             </span>
             <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
               kcal · %{rawPct}
