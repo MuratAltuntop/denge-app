@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Award, Dumbbell, Flame, Loader2 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { requestWeeklyReview } from '../lib/api.js';
 import { addDays, getWeekRange, toLocalDateString } from '../lib/date.js';
@@ -81,6 +81,8 @@ export default function AnalyticsPage({ user, profile, onJumpToDate, onNotify })
 
       let totalWeekCal = 0;
       let loggedDaysCount = 0;
+      let onTargetDaysCount = 0;
+      let remainingDaysCount = 0;
       let sumProtein = 0;
       let sumCarbs = 0;
       let sumFat = 0;
@@ -95,8 +97,14 @@ export default function AnalyticsPage({ user, profile, onJumpToDate, onNotify })
         const water_ml = waterMap.get(d.dateStr) || 0;
 
         totalWeekCal += calories;
+        if (d.isFuture || (d.isToday && dayMeals.length === 0)) {
+          remainingDaysCount += 1;
+        }
         if (dayMeals.length > 0) {
           loggedDaysCount += 1;
+          if (calories <= dailyTarget + 50) {
+            onTargetDaysCount += 1;
+          }
           sumProtein += protein_g;
           sumCarbs += carbs_g;
           sumFat += fat_g;
@@ -119,13 +127,15 @@ export default function AnalyticsPage({ user, profile, onJumpToDate, onNotify })
         loggedDaysCount > 0
           ? {
               logged_days: loggedDaysCount,
+              on_target_days: onTargetDaysCount,
+              remaining_days: remainingDaysCount,
               avg_calories: Math.round(totalWeekCal / loggedDaysCount),
               avg_protein_g: Math.round(sumProtein / loggedDaysCount),
               avg_carbs_g: Math.round(sumCarbs / loggedDaysCount),
               avg_fat_g: Math.round(sumFat / loggedDaysCount),
               avg_water_ml: Math.round(sumWater / loggedDaysCount),
             }
-          : { logged_days: 0 };
+          : { logged_days: 0, on_target_days: 0, remaining_days: remainingDaysCount };
 
       const history = Array.from(mealsMap.entries())
         .filter(([dateStr]) => dateStr >= thirtyDaysAgo)
@@ -204,10 +214,50 @@ export default function AnalyticsPage({ user, profile, onJumpToDate, onNotify })
         </div>
       ) : (
         <>
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-2xs">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                <Flame className="w-3.5 h-3.5 text-emerald-600" />
+                Günlük Ort.
+              </div>
+              <div className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
+                {weekAverages.avg_calories
+                  ? `${weekAverages.avg_calories.toLocaleString('tr-TR')}`
+                  : '—'}
+              </div>
+              <div className="text-[10px] text-slate-400">kcal / gün</div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-2xs">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                <Dumbbell className="w-3.5 h-3.5 text-emerald-600" />
+                Ort. Protein
+              </div>
+              <div className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
+                {weekAverages.avg_protein_g ? `${weekAverages.avg_protein_g} g` : '—'}
+              </div>
+              <div className="text-[10px] text-slate-400">
+                Hedef: {profile?.daily_protein_target_g || 72} g
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-2xs">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                <Award className="w-3.5 h-3.5 text-amber-500" />
+                Hedefte Gün
+              </div>
+              <div className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
+                {weekAverages.on_target_days || 0} / {weekAverages.logged_days || 0}
+              </div>
+              <div className="text-[10px] text-slate-400">bu hafta</div>
+            </div>
+          </div>
+
           <WeeklyBudgetCard
             weekRange={weekRange}
             totalCalories={weekTotalCalories}
             dailyTarget={dailyTarget}
+            remainingDaysCount={weekAverages.remaining_days || 0}
           />
 
           <WeeklyChart chartData={weekChartData} dailyTarget={dailyTarget} />

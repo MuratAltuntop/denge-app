@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Camera,
   ChevronDown,
@@ -17,10 +17,10 @@ import {
 } from 'lucide-react';
 
 const CATEGORY_META = {
-  breakfast: { label: 'Kahvaltı', icon: Coffee, color: 'text-amber-600 bg-amber-50' },
-  lunch: { label: 'Öğle', icon: Sun, color: 'text-emerald-600 bg-emerald-50' },
-  dinner: { label: 'Akşam', icon: Moon, color: 'text-indigo-600 bg-indigo-50' },
-  snack: { label: 'Atıştırmalık', icon: Cookie, color: 'text-rose-600 bg-rose-50' },
+  breakfast: { label: 'Kahvaltı', icon: Coffee, color: 'text-amber-600 bg-amber-50 border-amber-200/60' },
+  lunch: { label: 'Öğle', icon: Sun, color: 'text-emerald-600 bg-emerald-50 border-emerald-200/60' },
+  dinner: { label: 'Akşam', icon: Moon, color: 'text-indigo-600 bg-indigo-50 border-indigo-200/60' },
+  snack: { label: 'Atıştırmalık', icon: Cookie, color: 'text-rose-600 bg-rose-50 border-rose-200/60' },
 };
 
 const INPUT_BADGES = {
@@ -38,11 +38,18 @@ export default function MealCategoryCard({
   onEditMeal,
   onDeleteMeal,
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(meals.length > 0);
   const meta = CATEGORY_META[category] || CATEGORY_META.snack;
   const Icon = meta.icon;
 
+  useEffect(() => {
+    if (meals.length > 0) {
+      setExpanded(true);
+    }
+  }, [meals.length]);
+
   const totalCalories = meals.reduce((sum, m) => sum + (Number(m.total_calories) || 0), 0);
+  const totalProtein = Math.round(meals.reduce((sum, m) => sum + (Number(m.protein_g) || 0), 0));
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs overflow-hidden">
@@ -52,26 +59,32 @@ export default function MealCategoryCard({
           onClick={() => setExpanded((v) => !v)}
           className="flex items-center gap-3 flex-1 text-left"
         >
-          <div className={`w-9 h-9 rounded-2xl flex items-center justify-center ${meta.color}`}>
+          <div className={`w-10 h-10 rounded-2xl border flex items-center justify-center ${meta.color}`}>
             <Icon className="w-4 h-4" />
           </div>
           <div>
             <div className="text-sm font-bold text-slate-900">{meta.label}</div>
-            <div className="text-xs text-slate-500">
-              {meals.length === 0 ? 'Kayıt yok' : `${meals.length} öğün`}
+            <div className="text-xs text-slate-500 tabular-nums">
+              {meals.length === 0
+                ? 'Henüz eklenmedi'
+                : `${meals.length} öğün · ${totalProtein}g protein`}
             </div>
           </div>
         </button>
 
         <div className="flex items-center gap-2">
-          <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+          <span
+            className={`text-sm font-extrabold tabular-nums ${
+              totalCalories > 0 ? 'text-slate-900' : 'text-slate-400'
+            }`}
+          >
             {totalCalories.toLocaleString('tr-TR')} kcal
           </span>
           <button
             type="button"
             onClick={() => onQuickAdd(category)}
             aria-label={`${meta.label} öğünü ekle`}
-            className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 flex items-center justify-center"
+            className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60 flex items-center justify-center active:scale-95 transition"
           >
             <Plus className="w-4 h-4" />
           </button>
@@ -94,7 +107,7 @@ export default function MealCategoryCard({
             return (
               <div
                 key={meal.id}
-                className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">

@@ -1,17 +1,24 @@
 import { CalendarRange } from 'lucide-react';
 import { formatShortRange } from '../../lib/date.js';
 
-export default function WeeklyBudgetCard({ weekRange, totalCalories, dailyTarget }) {
+export default function WeeklyBudgetCard({
+  weekRange,
+  totalCalories,
+  dailyTarget,
+  remainingDaysCount = 0,
+}) {
   const weeklyTarget = (dailyTarget || 2000) * 7;
   const remaining = weeklyTarget - totalCalories;
   const isOver = remaining < 0;
   const pct = Math.min(100, weeklyTarget > 0 ? Math.round((totalCalories / weeklyTarget) * 100) : 0);
+  const dailyPace =
+    !isOver && remainingDaysCount > 0 ? Math.round(remaining / remainingDaysCount) : null;
 
   return (
     <section className="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+        <div className="flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200/60 text-emerald-600 flex items-center justify-center">
             <CalendarRange className="w-4 h-4" />
           </div>
           <div>
@@ -21,7 +28,7 @@ export default function WeeklyBudgetCard({ weekRange, totalCalories, dailyTarget
             </p>
           </div>
         </div>
-        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 tabular-nums">
+        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 tabular-nums">
           %{pct}
         </span>
       </div>
@@ -38,21 +45,30 @@ export default function WeeklyBudgetCard({ weekRange, totalCalories, dailyTarget
       <div className="h-3 rounded-full bg-slate-100 overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-500 ${
-            isOver ? 'bg-rose-500' : 'bg-emerald-500'
+            isOver
+              ? 'bg-gradient-to-r from-rose-500 to-rose-600'
+              : 'bg-gradient-to-r from-emerald-400 to-emerald-600'
           }`}
           style={{ width: `${pct}%` }}
         />
       </div>
 
-      <p
-        className={`text-xs font-semibold ${
-          isOver ? 'text-rose-600' : 'text-emerald-700'
-        }`}
-      >
-        {isOver
-          ? `Haftalık bütçeyi ${Math.abs(remaining).toLocaleString('tr-TR')} kcal aştın.`
-          : `Haftalık bütçende ${remaining.toLocaleString('tr-TR')} kcal kaldı.`}
-      </p>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <p
+          className={`text-xs font-semibold ${
+            isOver ? 'text-rose-600' : 'text-emerald-700'
+          }`}
+        >
+          {isOver
+            ? `Haftalık bütçeyi ${Math.abs(remaining).toLocaleString('tr-TR')} kcal aştın.`
+            : `Haftalık bütçende ${remaining.toLocaleString('tr-TR')} kcal kaldı.`}
+        </p>
+        {dailyPace !== null && (
+          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 tabular-nums">
+            Kalan {remainingDaysCount} gün: ~{dailyPace.toLocaleString('tr-TR')} kcal/gün
+          </span>
+        )}
+      </div>
     </section>
   );
 }

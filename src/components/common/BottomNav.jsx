@@ -8,11 +8,11 @@ const TABS = [
 
 export default function BottomNav({ activeTab, onChange }) {
   return (
-    <nav
-      aria-label="Ana Menü"
-      className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 safe-bottom"
-    >
-      <div className="max-w-lg mx-auto px-4 pt-2 pb-1 grid grid-cols-3 gap-2">
+    <div className="fixed bottom-0 inset-x-0 z-40 px-4 pb-3 pt-1 pointer-events-none safe-bottom">
+      <nav
+        aria-label="Ana Menü"
+        className="max-w-md mx-auto pointer-events-auto bg-white/90 backdrop-blur-md border border-slate-200/80 shadow-lg shadow-slate-900/5 rounded-3xl p-1.5 grid grid-cols-3 gap-1.5"
+      >
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -21,18 +21,18 @@ export default function BottomNav({ activeTab, onChange }) {
               key={tab.id}
               type="button"
               onClick={() => onChange(tab.id)}
-              className={`flex flex-col items-center justify-center py-1.5 rounded-2xl transition-colors ${
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl text-xs transition-all ${
                 isActive
-                  ? 'text-emerald-600 bg-emerald-50/80 font-semibold'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? 'bg-emerald-600 text-white font-bold shadow-sm shadow-emerald-600/20'
+                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100/70 font-semibold'
               }`}
             >
-              <Icon className="w-5 h-5 mb-0.5" strokeWidth={isActive ? 2.4 : 2} />
-              <span className="text-xs">{tab.label}</span>
+              <Icon className="w-4 h-4" strokeWidth={isActive ? 2.4 : 2} />
+              <span>{tab.label}</span>
             </button>
           );
         })}
-      </div>
-    </nav>
+      </nav>
+    </div>
   );
 }

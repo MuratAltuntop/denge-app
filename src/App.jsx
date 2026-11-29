@@ -147,7 +147,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-24">
+    <div className="min-h-screen bg-gradient-to-b from-emerald-50/55 via-slate-50 to-slate-50 pb-28">
       <Toast toast={toast} onDismiss={() => setToast(null)} />
 
       <main className="max-w-lg mx-auto px-4 pt-5">

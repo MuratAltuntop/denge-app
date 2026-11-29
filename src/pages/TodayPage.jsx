@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Camera, FileText, Loader2, PenLine, ScanBarcode } from 'lucide-react';
+import { Camera, FileText, Flame, Loader2, PenLine, ScanBarcode, Target } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
-import { MEAL_CATEGORIES, sumMealItems } from '../lib/calculator.js';
+import { GOAL_TYPES, MEAL_CATEGORIES, sumMealItems } from '../lib/calculator.js';
 import { getDefaultMealCategory } from '../lib/date.js';
 import DateNavigator from '../components/dashboard/DateNavigator.jsx';
 import CalorieSummaryCard from '../components/dashboard/CalorieSummaryCard.jsx';
@@ -171,21 +171,75 @@ export default function TodayPage({
     }
   }
 
+  const goalTitle =
+    GOAL_TYPES.find((g) => g.id === profile?.goal_type)?.title?.split('(')[0]?.trim() ||
+    'Günlük Hedef';
+  const targetCalories = profile?.daily_calorie_target || 2000;
+  const pctDone = targetCalories > 0 ? Math.round((totals.total_calories / targetCalories) * 100) : 0;
+
   const quickActions = [
-    { tab: 'image', label: 'Fotoğraf', icon: Camera, cls: 'bg-emerald-600 text-white hover:bg-emerald-700' },
-    { tab: 'text', label: 'Metin', icon: FileText, cls: 'bg-white text-slate-800 border border-slate-200 hover:bg-slate-50' },
-    { tab: 'barcode', label: 'Barkod', icon: ScanBarcode, cls: 'bg-white text-slate-800 border border-slate-200 hover:bg-slate-50' },
-    { tab: 'manual', label: 'Manuel', icon: PenLine, cls: 'bg-white text-slate-800 border border-slate-200 hover:bg-slate-50' },
+    {
+      tab: 'image',
+      label: 'Fotoğraf',
+      sub: 'AI Tara',
+      icon: Camera,
+      btnCls: 'bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-sm shadow-emerald-600/20 hover:from-emerald-600 hover:to-emerald-700',
+      iconWrapCls: 'bg-white/20 text-white',
+      subCls: 'text-emerald-100',
+    },
+    {
+      tab: 'text',
+      label: 'Metin',
+      sub: 'Yaz',
+      icon: FileText,
+      btnCls: 'bg-white text-slate-800 border border-slate-200/80 hover:border-emerald-300',
+      iconWrapCls: 'bg-emerald-50 text-emerald-600',
+      subCls: 'text-slate-400',
+    },
+    {
+      tab: 'barcode',
+      label: 'Barkod',
+      sub: 'Okut',
+      icon: ScanBarcode,
+      btnCls: 'bg-white text-slate-800 border border-slate-200/80 hover:border-amber-300',
+      iconWrapCls: 'bg-amber-50 text-amber-600',
+      subCls: 'text-slate-400',
+    },
+    {
+      tab: 'manual',
+      label: 'Manuel',
+      sub: 'Gir',
+      icon: PenLine,
+      btnCls: 'bg-white text-slate-800 border border-slate-200/80 hover:border-sky-300',
+      iconWrapCls: 'bg-sky-50 text-sky-600',
+      subCls: 'text-slate-400',
+    },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900">
-            Merhaba{profile?.full_name ? `, ${profile.full_name.split(' ')[0]}` : ''} 👋
-          </h1>
-          <p className="text-xs text-slate-500">Günlük beslenme ve su takibin</p>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-sm shadow-emerald-500/20 flex items-center justify-center shrink-0">
+            <Flame className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-lg font-extrabold text-slate-900 truncate leading-tight">
+              Merhaba{profile?.full_name ? `, ${profile.full_name.split(' ')[0]}` : ''}
+            </h1>
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+              <span className="font-semibold text-emerald-700">Denge</span>
+              <span>·</span>
+              <span className="truncate">{goalTitle}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-white border border-slate-200/80 shadow-2xs shrink-0">
+          <Target className="w-3.5 h-3.5 text-emerald-600" />
+          <span className="text-xs font-bold text-slate-800 tabular-nums">
+            %{pctDone}
+          </span>
         </div>
       </div>
 
@@ -213,10 +267,15 @@ export default function TodayPage({
                       category: getDefaultMealCategory(),
                     })
                   }
-                  className={`py-3 px-2 rounded-2xl flex flex-col items-center justify-center gap-1 text-xs font-semibold shadow-2xs active:scale-95 transition ${act.cls}`}
+                  className={`py-2.5 px-2 rounded-2xl flex flex-col items-center justify-center gap-1 shadow-2xs active:scale-95 transition ${act.btnCls}`}
                 >
-                  <Icon className="w-4 h-4" />
-                  <span>{act.label}</span>
+                  <div className={`w-7 h-7 rounded-xl flex items-center justify-center ${act.iconWrapCls}`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-bold leading-none mt-0.5">{act.label}</span>
+                  <span className={`text-[10px] font-medium leading-none ${act.subCls}`}>
+                    {act.sub}
+                  </span>
                 </button>
               );
             })}

@@ -86,6 +86,16 @@ export default function AuthPage() {
           <p className="text-sm text-slate-600">
             Fotoğraf, metin ve barkodla akıllı kalori &amp; makro takibi
           </p>
+          <div className="flex items-center justify-center gap-1.5 pt-1 flex-wrap">
+            {['Fotoğraf AI', 'Barkod & Etiket', 'Haftalık Koç'].map((chip) => (
+              <span
+                key={chip}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white border border-slate-200/80 text-slate-600 shadow-2xs"
+              >
+                {chip}
+              </span>
+            ))}
+          </div>
         </div>
 
         <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-6 space-y-5">
