@@ -1,11 +1,31 @@
 import { GoogleGenAI, Type } from '@google/genai';
 
+const DEFAULT_FALLBACK_POOLS = [
+  'gemini-3.6-flash',
+  'gemini-3.8-flash',
+  'gemini-flash-latest',
+];
+
 export function getGeminiModel() {
   return process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
 }
 
 export function getGeminiFallbackModel() {
-  return process.env.GEMINI_FALLBACK_MODEL?.trim() || 'gemini-flash-lite-latest';
+  return process.env.GEMINI_FALLBACK_MODEL?.trim() || 'gemini-3.6-flash';
+}
+
+export function getGeminiModels() {
+  const primary = getGeminiModel();
+  const configuredFallbacks = String(
+    process.env.GEMINI_FALLBACK_MODELS || process.env.GEMINI_FALLBACK_MODEL || ''
+  )
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+
+  return Array.from(
+    new Set([primary, ...configuredFallbacks, ...DEFAULT_FALLBACK_POOLS])
+  );
 }
 
 export function getGeminiClient() {
@@ -16,6 +36,18 @@ export function getGeminiClient() {
     throw err;
   }
   return new GoogleGenAI({ apiKey });
+}
+
+export function isOverloadedError(err) {
+  const status = Number(err?.status ?? err?.statusCode ?? err?.code);
+  if (status === 503) return true;
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    msg.includes('503') ||
+    msg.includes('unavailable') ||
+    msg.includes('overloaded') ||
+    msg.includes('high demand')
+  );
 }
 
 export function isFallbackableGeminiError(err) {
@@ -34,7 +66,8 @@ export function isFallbackableGeminiError(err) {
     msg.includes('rate limit') ||
     msg.includes('503') ||
     msg.includes('unavailable') ||
-    msg.includes('overloaded')
+    msg.includes('overloaded') ||
+    msg.includes('high demand')
   );
 }
 
@@ -56,7 +89,7 @@ function toFriendlyGeminiError(err) {
     return friendly;
   }
 
-  if (status === 503 || msg.includes('503') || msg.includes('unavailable') || msg.includes('overloaded')) {
+  if (isOverloadedError(err)) {
     const friendly = new Error(
       'Yapay zeka servisi şu anda yoğun. Lütfen birazdan tekrar deneyin.'
     );
@@ -70,33 +103,209 @@ function toFriendlyGeminiError(err) {
   return err;
 }
 
-export async function generateStructuredJson({ contents, config, client, models }) {
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function parseJsonResponseText(rawText) {
+  const trimmed = String(rawText || '{}').trim();
+  const stripped = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(stripped || '{}');
+}
+
+export function schemaToCompactHint(schema) {
+  if (!schema || typeof schema !== 'object') return '';
+  if (schema.type === Type.ARRAY) {
+    return `[${schemaToCompactHint(schema.items) || 'string'}]`;
+  }
+  if (schema.type === Type.OBJECT && schema.properties) {
+    const entries = Object.entries(schema.properties).map(([key, prop]) => {
+      if (prop.type === Type.OBJECT || prop.type === Type.ARRAY) {
+        return `"${key}": ${schemaToCompactHint(prop)}`;
+      }
+      return `"${key}": ${String(prop.type || 'string').toLowerCase()}`;
+    });
+    return `{ ${entries.join(', ')} }`;
+  }
+  return String(schema.type || 'string').toLowerCase();
+}
+
+export function convertContentsToGroqMessages(contents, systemInstruction, responseSchema) {
+  const schemaHint = schemaToCompactHint(responseSchema);
+  const sysParts = [
+    systemInstruction || '',
+    'Yanıtını yalnızca geçerli JSON formatında ver; ek açıklama veya markdown ekleme.',
+    schemaHint ? `Beklenen JSON şeması: ${schemaHint}` : '',
+  ].filter(Boolean);
+
+  const messages = [{ role: 'system', content: sysParts.join('\n\n') }];
+  let hasImage = false;
+
+  if (typeof contents === 'string') {
+    messages.push({ role: 'user', content: contents });
+    return { messages, hasImage };
+  }
+
+  if (Array.isArray(contents)) {
+    for (const item of contents) {
+      const role = item?.role === 'model' ? 'assistant' : 'user';
+      const parts = Array.isArray(item?.parts) ? item.parts : [];
+      const groqParts = [];
+
+      for (const p of parts) {
+        if (typeof p?.text === 'string' && p.text.trim()) {
+          groqParts.push({ type: 'text', text: p.text });
+        } else if (p?.inlineData?.data) {
+          hasImage = true;
+          const mime = p.inlineData.mimeType || 'image/jpeg';
+          groqParts.push({
+            type: 'image_url',
+            image_url: { url: `data:${mime};base64,${p.inlineData.data}` },
+          });
+        }
+      }
+
+      if (groqParts.length === 1 && groqParts[0].type === 'text') {
+        messages.push({ role, content: groqParts[0].text });
+      } else if (groqParts.length > 0) {
+        messages.push({ role, content: groqParts });
+      }
+    }
+  }
+
+  return { messages, hasImage };
+}
+
+export async function callGroqStructuredJson({
+  contents,
+  config = {},
+  apiKey,
+  fetchFn = fetch,
+}) {
+  const key = String(apiKey || process.env.GROQ_API_KEY || '').trim();
+  if (!key) {
+    throw new Error('GROQ_API_KEY tanımlı değil.');
+  }
+
+  const { messages, hasImage } = convertContentsToGroqMessages(
+    contents,
+    config.systemInstruction,
+    config.responseSchema
+  );
+
+  const model = hasImage
+    ? process.env.GROQ_VISION_MODEL?.trim() || 'meta-llama/llama-4-scout-17b-16e-instruct'
+    : process.env.GROQ_TEXT_MODEL?.trim() || 'llama-3.3-70b-versatile';
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    const response = await fetchFn('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        response_format: { type: 'json_object' },
+        temperature: typeof config.temperature === 'number' ? config.temperature : 0.2,
+        max_completion_tokens: 1200,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const err = new Error(`Groq API hatası (${response.status})`);
+      err.statusCode = response.status;
+      throw err;
+    }
+
+    const json = await response.json();
+    const contentText = json?.choices?.[0]?.message?.content;
+    const parsed = parseJsonResponseText(contentText);
+    return { data: parsed, modelUsed: `groq:${model}` };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function generateStructuredJson({
+  contents,
+  config,
+  client,
+  models,
+  delayFn = sleep,
+  groqApiKey,
+  fetchFn = fetch,
+}) {
   const candidates = Array.from(
-    new Set((models || [getGeminiModel(), getGeminiFallbackModel()]).map((m) => String(m || '').trim()).filter(Boolean))
+    new Set(
+      (models || getGeminiModels())
+        .map((m) => String(m || '').trim())
+        .filter(Boolean)
+    )
   );
   const ai = client || getGeminiClient();
 
   let lastError = null;
   for (let i = 0; i < candidates.length; i++) {
     const model = candidates[i];
-    const hasNext = i < candidates.length - 1;
+    const hasNextGemini = i < candidates.length - 1;
+    const maxAttemptsForModel = i === 0 ? 2 : 1;
+
+    for (let attempt = 1; attempt <= maxAttemptsForModel; attempt++) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents,
+          config,
+        });
+        const parsed = parseJsonResponseText(response.text);
+        return { data: parsed, modelUsed: model };
+      } catch (err) {
+        lastError = err;
+
+        // Brief jittered retry once on primary model 503 high demand
+        if (attempt < maxAttemptsForModel && isOverloadedError(err)) {
+          console.warn(`[gemini] Model "${model}" yoğun (503), kısa bekleme sonrası tekrar deneniyor...`);
+          await delayFn(650);
+          continue;
+        }
+
+        if (isFallbackableGeminiError(err)) {
+          if (hasNextGemini) {
+            console.warn(
+              `[gemini] Model "${model}" başarısız (${err?.status || err?.statusCode || err?.message}), yedek modele geçiliyor: "${candidates[i + 1]}"`
+            );
+            break;
+          }
+          break;
+        }
+
+        throw toFriendlyGeminiError(err);
+      }
+    }
+  }
+
+  // Final safety net: optional 2nd provider (Groq) if configured and all Gemini pools were unavailable/exhausted
+  const resolvedGroqKey = String(groqApiKey ?? process.env.GROQ_API_KEY ?? '').trim();
+  if (resolvedGroqKey && lastError && isFallbackableGeminiError(lastError)) {
     try {
-      const response = await ai.models.generateContent({
-        model,
+      console.warn('[gemini] Tüm Gemini havuzları dolu/yoğun, Groq yedeğine geçiliyor...');
+      return await callGroqStructuredJson({
         contents,
         config,
+        apiKey: resolvedGroqKey,
+        fetchFn,
       });
-      const parsed = JSON.parse(response.text || '{}');
-      return { data: parsed, modelUsed: model };
-    } catch (err) {
-      lastError = err;
-      if (hasNext && isFallbackableGeminiError(err)) {
-        console.warn(
-          `[gemini] Model "${model}" başarısız (${err?.status || err?.statusCode || err?.message}), yedek modele geçiliyor: "${candidates[i + 1]}"`
-        );
-        continue;
-      }
-      throw toFriendlyGeminiError(err);
+    } catch (groqErr) {
+      console.error('[groq-fallback]', groqErr);
     }
   }
 
