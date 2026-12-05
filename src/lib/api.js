@@ -63,6 +63,13 @@ export function analyzeText(text) {
   });
 }
 
+export function transcribeAudio(audioBase64, mimeType = 'audio/webm') {
+  return apiRequest('/api/transcribe-audio', {
+    method: 'POST',
+    body: JSON.stringify({ audioBase64, mimeType }),
+  });
+}
+
 export function analyzeBarcode(code) {
   const cleanCode = encodeURIComponent(String(code || '').trim());
   return apiRequest(`/api/analyze-barcode?code=${cleanCode}`, {
