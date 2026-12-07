@@ -6,13 +6,36 @@ export default function WeeklyBudgetCard({
   totalCalories,
   dailyTarget,
   remainingDaysCount = 0,
+  isPastWeek = false,
 }) {
   const weeklyTarget = (dailyTarget || 2000) * 7;
   const remaining = weeklyTarget - totalCalories;
   const isOver = remaining < 0;
   const pct = Math.min(100, weeklyTarget > 0 ? Math.round((totalCalories / weeklyTarget) * 100) : 0);
   const dailyPace =
-    !isOver && remainingDaysCount > 0 ? Math.round(remaining / remainingDaysCount) : null;
+    !isPastWeek && !isOver && remainingDaysCount > 0
+      ? Math.round(remaining / remainingDaysCount)
+      : null;
+
+  let statusMessage;
+  let statusClass;
+  if (isPastWeek) {
+    if (totalCalories === 0) {
+      statusMessage = 'Bu hafta için kayıtlı öğün bulunmuyor.';
+      statusClass = 'text-slate-500';
+    } else if (isOver) {
+      statusMessage = `Bu haftayı bütçenin ${Math.abs(remaining).toLocaleString('tr-TR')} kcal üzerinde tamamladın.`;
+      statusClass = 'text-rose-600';
+    } else {
+      statusMessage = `Bu haftayı bütçenin ${remaining.toLocaleString('tr-TR')} kcal altında tamamladın.`;
+      statusClass = 'text-emerald-700';
+    }
+  } else {
+    statusMessage = isOver
+      ? `Haftalık bütçeyi ${Math.abs(remaining).toLocaleString('tr-TR')} kcal aştın.`
+      : `Haftalık bütçende ${remaining.toLocaleString('tr-TR')} kcal kaldı.`;
+    statusClass = isOver ? 'text-rose-600' : 'text-emerald-700';
+  }
 
   return (
     <section className="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 space-y-3">
@@ -54,15 +77,7 @@ export default function WeeklyBudgetCard({
       </div>
 
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <p
-          className={`text-xs font-semibold ${
-            isOver ? 'text-rose-600' : 'text-emerald-700'
-          }`}
-        >
-          {isOver
-            ? `Haftalık bütçeyi ${Math.abs(remaining).toLocaleString('tr-TR')} kcal aştın.`
-            : `Haftalık bütçende ${remaining.toLocaleString('tr-TR')} kcal kaldı.`}
-        </p>
+        <p className={`text-xs font-semibold ${statusClass}`}>{statusMessage}</p>
         {dailyPace !== null && (
           <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 tabular-nums">
             Kalan {remainingDaysCount} gün: ~{dailyPace.toLocaleString('tr-TR')} kcal/gün

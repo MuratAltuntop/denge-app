@@ -47,7 +47,10 @@ export function addDays(dateStr, delta) {
 /**
  * Returns the Monday–Sunday calendar week containing referenceDateStr.
  */
-export function getWeekRange(referenceDateStr = toLocalDateString()) {
+export function getWeekRange(
+  referenceDateStr = toLocalDateString(),
+  todayStr = toLocalDateString()
+) {
   const refDate = parseLocalDate(referenceDateStr);
   const dayOfWeek = refDate.getDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
   const offsetToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
@@ -55,7 +58,6 @@ export function getWeekRange(referenceDateStr = toLocalDateString()) {
   const mondayDate = new Date(refDate);
   mondayDate.setDate(refDate.getDate() + offsetToMonday);
 
-  const todayStr = toLocalDateString();
   const days = [];
   for (let i = 0; i < 7; i++) {
     const current = new Date(mondayDate);
@@ -74,6 +76,43 @@ export function getWeekRange(referenceDateStr = toLocalDateString()) {
     weekEnd: days[6].dateStr,
     days,
   };
+}
+
+/**
+ * Returns the Monday–Sunday week shifted by weekOffset (0 = current week, -1 = last week).
+ * Future offsets (> 0) are clamped to 0.
+ */
+export function getWeekRangeByOffset(
+  weekOffset = 0,
+  referenceDateStr = toLocalDateString()
+) {
+  const numericOffset = Number(weekOffset);
+  const safeOffset = Number.isFinite(numericOffset)
+    ? Math.min(0, Math.trunc(numericOffset))
+    : 0;
+  const targetRef = addDays(referenceDateStr, safeOffset * 7);
+  const range = getWeekRange(targetRef, referenceDateStr);
+
+  return {
+    ...range,
+    offset: safeOffset,
+    isCurrentWeek: safeOffset === 0,
+    isPastWeek: safeOffset < 0,
+  };
+}
+
+/**
+ * Formats a relative week offset in Turkish.
+ */
+export function getRelativeWeekLabel(weekOffset = 0) {
+  const numericOffset = Number(weekOffset);
+  const safeOffset = Number.isFinite(numericOffset)
+    ? Math.min(0, Math.trunc(numericOffset))
+    : 0;
+
+  if (safeOffset === 0) return 'Bu Hafta';
+  if (safeOffset === -1) return 'Geçen Hafta';
+  return `${Math.abs(safeOffset)} Hafta Önce`;
 }
 
 /**

@@ -9,13 +9,19 @@ const BADGE_CLASSES = {
   over: 'bg-rose-50 text-rose-700 border-rose-200',
 };
 
-export default function HistoryList({ days, dailyTarget, onJumpToDate }) {
+export default function HistoryList({
+  days,
+  dailyTarget,
+  onJumpToDate,
+  title = 'Günlük Geçmiş (Son 30 Gün)',
+  emptyText = 'Son 30 günde henüz kayıtlı öğün bulunmuyor.',
+}) {
   const [expandedDate, setExpandedDate] = useState(null);
 
   if (days.length === 0) {
     return (
       <section className="bg-white rounded-3xl border border-slate-200/80 p-6 text-center text-sm text-slate-500">
-        Son 30 günde henüz kayıtlı öğün bulunmuyor.
+        {emptyText}
       </section>
     );
   }
@@ -23,7 +29,7 @@ export default function HistoryList({ days, dailyTarget, onJumpToDate }) {
   return (
     <section className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
       <div className="px-5 py-4 border-b border-slate-100">
-        <h2 className="text-sm font-bold text-slate-900">Günlük Geçmiş (Son 30 Gün)</h2>
+        <h2 className="text-sm font-bold text-slate-900">{title}</h2>
         <p className="text-xs text-slate-500">±50 kcal tolerans aralığı hedefle eşleşir</p>
       </div>
 

@@ -1,184 +1,263 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Award, Dumbbell, Flame, Loader2 } from 'lucide-react';
 import { supabase } from '../lib/supabase.js';
 import { requestWeeklyReview } from '../lib/api.js';
-import { addDays, getWeekRange, toLocalDateString } from '../lib/date.js';
+import {
+  buildOverallMetrics,
+  buildWeekMetrics,
+  indexLogsByDate,
+  OVERALL_REVIEW_KEY,
+} from '../lib/analytics.js';
+import {
+  addDays,
+  formatShortRange,
+  getRelativeWeekLabel,
+  getWeekRangeByOffset,
+  toLocalDateString,
+} from '../lib/date.js';
+import WeekNavigator from '../components/analytics/WeekNavigator.jsx';
 import WeeklyBudgetCard from '../components/analytics/WeeklyBudgetCard.jsx';
 import WeeklyChart from '../components/analytics/WeeklyChart.jsx';
 import WeeklyAiReviewCard from '../components/analytics/WeeklyAiReviewCard.jsx';
 import HistoryList from '../components/analytics/HistoryList.jsx';
 
 export default function AnalyticsPage({ user, profile, onJumpToDate, onNotify }) {
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [aiMode, setAiMode] = useState('overall');
   const [meals, setMeals] = useState([]);
   const [waters, setWaters] = useState([]);
-  const [review, setReview] = useState(null);
+  const [reviewsByKey, setReviewsByKey] = useState({});
   const [loading, setLoading] = useState(true);
+  const [loadingRange, setLoadingRange] = useState(false);
   const [generatingReview, setGeneratingReview] = useState(false);
   const [reviewError, setReviewError] = useState('');
 
+  const loadedStartRef = useRef(null);
+  const requestIdRef = useRef(0);
+
   const todayStr = toLocalDateString();
-  const weekRange = useMemo(() => getWeekRange(todayStr), [todayStr]);
+  const selectedWeekRange = useMemo(
+    () => getWeekRangeByOffset(weekOffset, todayStr),
+    [weekOffset, todayStr]
+  );
   const thirtyDaysAgo = useMemo(() => addDays(todayStr, -29), [todayStr]);
-  const queryStart = weekRange.weekStart < thirtyDaysAgo ? weekRange.weekStart : thirtyDaysAgo;
+  const requiredStart =
+    selectedWeekRange.weekStart < thirtyDaysAgo
+      ? selectedWeekRange.weekStart
+      : thirtyDaysAgo;
 
-  const loadAnalytics = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [mealsRes, watersRes, reviewRes] = await Promise.all([
-        supabase
-          .from('meal_logs')
-          .select('*')
-          .eq('user_id', user.id)
-          .gte('log_date', queryStart)
-          .lte('log_date', todayStr)
-          .order('created_at', { ascending: true }),
-        supabase
-          .from('water_logs')
-          .select('log_date, amount_ml')
-          .eq('user_id', user.id)
-          .gte('log_date', queryStart)
-          .lte('log_date', todayStr),
-        supabase
-          .from('weekly_reviews')
-          .select('*')
-          .eq('user_id', user.id)
-          .eq('week_start', weekRange.weekStart)
-          .maybeSingle(),
-      ]);
+  const loadInitialAnalytics = useCallback(
+    async (startDate) => {
+      const reqId = ++requestIdRef.current;
+      setLoading(true);
+      try {
+        const [mealsRes, watersRes, reviewsRes] = await Promise.all([
+          supabase
+            .from('meal_logs')
+            .select('*')
+            .eq('user_id', user.id)
+            .gte('log_date', startDate)
+            .lte('log_date', todayStr)
+            .order('created_at', { ascending: true }),
+          supabase
+            .from('water_logs')
+            .select('log_date, amount_ml')
+            .eq('user_id', user.id)
+            .gte('log_date', startDate)
+            .lte('log_date', todayStr),
+          supabase
+            .from('weekly_reviews')
+            .select('*')
+            .eq('user_id', user.id),
+        ]);
 
-      if (mealsRes.error) throw mealsRes.error;
-      if (watersRes.error) throw watersRes.error;
-      if (reviewRes.error) throw reviewRes.error;
+        if (mealsRes.error) throw mealsRes.error;
+        if (watersRes.error) throw watersRes.error;
+        if (reviewsRes.error) throw reviewsRes.error;
+        if (reqId !== requestIdRef.current) return;
 
-      setMeals(mealsRes.data || []);
-      setWaters(watersRes.data || []);
-      setReview(reviewRes.data || null);
-    } catch (err) {
-      onNotify?.(err?.message || 'Analiz verileri yüklenemedi.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [user.id, queryStart, todayStr, weekRange.weekStart, onNotify]);
+        const mappedReviews = {};
+        for (const row of reviewsRes.data || []) {
+          if (row?.week_start) {
+            mappedReviews[row.week_start] = row;
+          }
+        }
+
+        loadedStartRef.current = startDate;
+        setMeals(mealsRes.data || []);
+        setWaters(watersRes.data || []);
+        setReviewsByKey(mappedReviews);
+      } catch (err) {
+        if (reqId === requestIdRef.current) {
+          onNotify?.(err?.message || 'Analiz verileri yüklenemedi.', 'error');
+        }
+      } finally {
+        if (reqId === requestIdRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [user.id, todayStr, onNotify]
+  );
+
+  const expandAnalyticsRange = useCallback(
+    async (startDate) => {
+      const reqId = ++requestIdRef.current;
+      setLoadingRange(true);
+      try {
+        const [mealsRes, watersRes] = await Promise.all([
+          supabase
+            .from('meal_logs')
+            .select('*')
+            .eq('user_id', user.id)
+            .gte('log_date', startDate)
+            .lte('log_date', todayStr)
+            .order('created_at', { ascending: true }),
+          supabase
+            .from('water_logs')
+            .select('log_date, amount_ml')
+            .eq('user_id', user.id)
+            .gte('log_date', startDate)
+            .lte('log_date', todayStr),
+        ]);
+
+        if (mealsRes.error) throw mealsRes.error;
+        if (watersRes.error) throw watersRes.error;
+        if (reqId !== requestIdRef.current) return;
+
+        loadedStartRef.current = startDate;
+        setMeals(mealsRes.data || []);
+        setWaters(watersRes.data || []);
+      } catch (err) {
+        if (reqId === requestIdRef.current) {
+          onNotify?.(err?.message || 'Geçmiş haftanın verileri yüklenemedi.', 'error');
+        }
+      } finally {
+        if (reqId === requestIdRef.current) {
+          setLoadingRange(false);
+        }
+      }
+    },
+    [user.id, todayStr, onNotify]
+  );
 
   useEffect(() => {
-    loadAnalytics();
-  }, [loadAnalytics]);
+    loadedStartRef.current = null;
+  }, [user.id, todayStr]);
+
+  useEffect(() => {
+    if (!loadedStartRef.current) {
+      loadInitialAnalytics(requiredStart);
+    } else if (requiredStart < loadedStartRef.current) {
+      expandAnalyticsRange(requiredStart);
+    }
+  }, [requiredStart, loadInitialAnalytics, expandAnalyticsRange]);
+
+  useEffect(() => {
+    setReviewError('');
+  }, [weekOffset, aiMode]);
 
   const dailyTarget = profile?.daily_calorie_target || 2000;
 
-  const { weekChartData, weekTotalCalories, weekDaysPayload, weekAverages, historyDays } =
-    useMemo(() => {
-      const mealsMap = new Map();
-      for (const m of meals) {
-        if (!mealsMap.has(m.log_date)) mealsMap.set(m.log_date, []);
-        mealsMap.get(m.log_date).push(m);
-      }
+  const weekMetrics = useMemo(
+    () =>
+      buildWeekMetrics({
+        meals,
+        waters,
+        weekRange: selectedWeekRange,
+        dailyTarget,
+      }),
+    [meals, waters, selectedWeekRange, dailyTarget]
+  );
 
-      const waterMap = new Map();
-      for (const w of waters) {
-        waterMap.set(w.log_date, Number(w.amount_ml) || 0);
-      }
+  const overallMetrics = useMemo(
+    () =>
+      buildOverallMetrics({
+        meals,
+        waters,
+        windowStart: thirtyDaysAgo,
+        windowEnd: todayStr,
+        dailyTarget,
+      }),
+    [meals, waters, thirtyDaysAgo, todayStr, dailyTarget]
+  );
 
-      let totalWeekCal = 0;
-      let loggedDaysCount = 0;
-      let onTargetDaysCount = 0;
-      let remainingDaysCount = 0;
-      let sumProtein = 0;
-      let sumCarbs = 0;
-      let sumFat = 0;
-      let sumWater = 0;
+  const historyDays = useMemo(() => {
+    const { mealsMap, waterMap } = indexLogsByDate(meals, waters);
+    return Array.from(mealsMap.entries())
+      .sort(([a], [b]) => (a < b ? 1 : -1))
+      .map(([dateStr, dayMeals]) => ({
+        dateStr,
+        meals: dayMeals,
+        totalCalories: dayMeals.reduce((s, m) => s + (Number(m.total_calories) || 0), 0),
+        waterMl: waterMap.get(dateStr) || 0,
+      }));
+  }, [meals, waters]);
 
-      const chart = weekRange.days.map((d) => {
-        const dayMeals = mealsMap.get(d.dateStr) || [];
-        const calories = dayMeals.reduce((s, m) => s + (Number(m.total_calories) || 0), 0);
-        const protein_g = dayMeals.reduce((s, m) => s + (Number(m.protein_g) || 0), 0);
-        const carbs_g = dayMeals.reduce((s, m) => s + (Number(m.carbs_g) || 0), 0);
-        const fat_g = dayMeals.reduce((s, m) => s + (Number(m.fat_g) || 0), 0);
-        const water_ml = waterMap.get(d.dateStr) || 0;
+  const activeReviewKey =
+    aiMode === 'overall' ? OVERALL_REVIEW_KEY : selectedWeekRange.weekStart;
+  const activeReview = reviewsByKey[activeReviewKey] || null;
+  const activeHasData =
+    aiMode === 'overall'
+      ? overallMetrics.averages.logged_days > 0
+      : weekMetrics.averages.logged_days > 0;
+  const activeLoggedDaysCount =
+    aiMode === 'overall'
+      ? overallMetrics.averages.logged_days
+      : weekMetrics.averages.logged_days;
 
-        totalWeekCal += calories;
-        if (d.isFuture || (d.isToday && dayMeals.length === 0)) {
-          remainingDaysCount += 1;
-        }
-        if (dayMeals.length > 0) {
-          loggedDaysCount += 1;
-          if (calories <= dailyTarget + 50) {
-            onTargetDaysCount += 1;
-          }
-          sumProtein += protein_g;
-          sumCarbs += carbs_g;
-          sumFat += fat_g;
-          sumWater += water_ml;
-        }
-
-        return {
-          dateStr: d.dateStr,
-          dayLabel: d.dayLabel,
-          calories,
-          target: dailyTarget,
-          protein_g: Math.round(protein_g),
-          carbs_g: Math.round(carbs_g),
-          fat_g: Math.round(fat_g),
-          water_ml,
-        };
-      });
-
-      const averages =
-        loggedDaysCount > 0
-          ? {
-              logged_days: loggedDaysCount,
-              on_target_days: onTargetDaysCount,
-              remaining_days: remainingDaysCount,
-              avg_calories: Math.round(totalWeekCal / loggedDaysCount),
-              avg_protein_g: Math.round(sumProtein / loggedDaysCount),
-              avg_carbs_g: Math.round(sumCarbs / loggedDaysCount),
-              avg_fat_g: Math.round(sumFat / loggedDaysCount),
-              avg_water_ml: Math.round(sumWater / loggedDaysCount),
-            }
-          : { logged_days: 0, on_target_days: 0, remaining_days: remainingDaysCount };
-
-      const history = Array.from(mealsMap.entries())
-        .filter(([dateStr]) => dateStr >= thirtyDaysAgo)
-        .sort(([a], [b]) => (a < b ? 1 : -1))
-        .map(([dateStr, dayMeals]) => ({
-          dateStr,
-          meals: dayMeals,
-          totalCalories: dayMeals.reduce((s, m) => s + (Number(m.total_calories) || 0), 0),
-          waterMl: waterMap.get(dateStr) || 0,
-        }));
-
-      return {
-        weekChartData: chart,
-        weekTotalCalories: totalWeekCal,
-        weekDaysPayload: chart,
-        weekAverages: averages,
-        historyDays: history,
-      };
-    }, [meals, waters, weekRange, dailyTarget, thirtyDaysAgo]);
+  const hasExtendedHistory =
+    loadedStartRef.current !== null && loadedStartRef.current < thirtyDaysAgo;
+  const historyTitle = hasExtendedHistory
+    ? `Günlük Geçmiş (${formatShortRange(loadedStartRef.current, todayStr)})`
+    : 'Günlük Geçmiş (Son 30 Gün)';
 
   async function handleGenerateReview() {
     setReviewError('');
     setGeneratingReview(true);
+
+    const targetMode = aiMode;
+    const targetKey =
+      targetMode === 'overall' ? OVERALL_REVIEW_KEY : selectedWeekRange.weekStart;
+    const targets = {
+      daily_calorie_target: profile?.daily_calorie_target || 2000,
+      daily_protein_target_g: profile?.daily_protein_target_g || 120,
+      daily_carbs_target_g: profile?.daily_carbs_target_g || 220,
+      daily_fat_target_g: profile?.daily_fat_target_g || 65,
+      daily_water_target_ml: profile?.daily_water_target_ml || 2500,
+    };
+
+    const payload =
+      targetMode === 'overall'
+        ? {
+            mode: 'overall',
+            periodRange: overallMetrics.periodRange,
+            targets,
+            days: overallMetrics.days,
+            weeklySummaries: overallMetrics.weeklySummaries,
+            averages: overallMetrics.averages,
+          }
+        : {
+            mode: 'week',
+            weekRange: {
+              weekStart: selectedWeekRange.weekStart,
+              weekEnd: selectedWeekRange.weekEnd,
+            },
+            isPastWeek: selectedWeekRange.isPastWeek,
+            targets,
+            days: weekMetrics.chartData,
+            averages: weekMetrics.averages,
+          };
+
     try {
-      const result = await requestWeeklyReview({
-        weekRange: { weekStart: weekRange.weekStart, weekEnd: weekRange.weekEnd },
-        targets: {
-          daily_calorie_target: profile?.daily_calorie_target || 2000,
-          daily_protein_target_g: profile?.daily_protein_target_g || 120,
-          daily_carbs_target_g: profile?.daily_carbs_target_g || 220,
-          daily_fat_target_g: profile?.daily_fat_target_g || 65,
-          daily_water_target_ml: profile?.daily_water_target_ml || 2500,
-        },
-        days: weekDaysPayload,
-        averages: weekAverages,
-      });
+      const result = await requestWeeklyReview(payload);
 
       const { data, error } = await supabase
         .from('weekly_reviews')
         .upsert(
           {
             user_id: user.id,
-            week_start: weekRange.weekStart,
+            week_start: targetKey,
             overall_status: result.overall_status,
             summary: result.summary,
             highlights: result.highlights,
@@ -191,10 +270,17 @@ export default function AnalyticsPage({ user, profile, onJumpToDate, onNotify })
         .single();
 
       if (error) throw error;
-      setReview(data);
-      onNotify?.('Haftalık AI değerlendirmen güncellendi!');
+      setReviewsByKey((prev) => ({
+        ...prev,
+        [targetKey]: data,
+      }));
+      onNotify?.(
+        targetMode === 'overall'
+          ? 'Genel geçmiş AI değerlendirmen güncellendi!'
+          : 'Haftalık AI değerlendirmen güncellendi!'
+      );
     } catch (err) {
-      setReviewError(err?.message || 'Haftalık değerlendirme oluşturulamadı.');
+      setReviewError(err?.message || 'Değerlendirme oluşturulamadı.');
     } finally {
       setGeneratingReview(false);
     }
@@ -204,7 +290,7 @@ export default function AnalyticsPage({ user, profile, onJumpToDate, onNotify })
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-extrabold text-slate-900">Analiz &amp; Geçmiş</h1>
-        <p className="text-xs text-slate-500">Haftalık bütçen, trendin ve AI koçun</p>
+        <p className="text-xs text-slate-500">Haftalık bütçen, geçmiş trendin ve AI koçun</p>
       </div>
 
       {loading ? (
@@ -214,6 +300,13 @@ export default function AnalyticsPage({ user, profile, onJumpToDate, onNotify })
         </div>
       ) : (
         <>
+          <WeekNavigator
+            weekRange={selectedWeekRange}
+            weekOffset={weekOffset}
+            loading={loadingRange}
+            onChangeOffset={(nextOffset) => setWeekOffset(Math.min(0, nextOffset))}
+          />
+
           <div className="grid grid-cols-3 gap-2.5">
             <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-2xs">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
@@ -221,8 +314,8 @@ export default function AnalyticsPage({ user, profile, onJumpToDate, onNotify })
                 Günlük Ort.
               </div>
               <div className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
-                {weekAverages.avg_calories
-                  ? `${weekAverages.avg_calories.toLocaleString('tr-TR')}`
+                {weekMetrics.averages.avg_calories
+                  ? `${weekMetrics.averages.avg_calories.toLocaleString('tr-TR')}`
                   : '—'}
               </div>
               <div className="text-[10px] text-slate-400">kcal / gün</div>
@@ -234,10 +327,12 @@ export default function AnalyticsPage({ user, profile, onJumpToDate, onNotify })
                 Ort. Protein
               </div>
               <div className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
-                {weekAverages.avg_protein_g ? `${weekAverages.avg_protein_g} g` : '—'}
+                {weekMetrics.averages.avg_protein_g
+                  ? `${weekMetrics.averages.avg_protein_g} g`
+                  : '—'}
               </div>
               <div className="text-[10px] text-slate-400">
-                Hedef: {profile?.daily_protein_target_g || 72} g
+                Hedef: {profile?.daily_protein_target_g || 120} g
               </div>
             </div>
 
@@ -247,33 +342,49 @@ export default function AnalyticsPage({ user, profile, onJumpToDate, onNotify })
                 Hedefte Gün
               </div>
               <div className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
-                {weekAverages.on_target_days || 0} / {weekAverages.logged_days || 0}
+                {weekMetrics.averages.on_target_days || 0} /{' '}
+                {weekMetrics.averages.logged_days || 0}
               </div>
-              <div className="text-[10px] text-slate-400">bu hafta</div>
+              <div className="text-[10px] text-slate-400">
+                {getRelativeWeekLabel(weekOffset).toLowerCase()}
+              </div>
             </div>
           </div>
 
           <WeeklyBudgetCard
-            weekRange={weekRange}
-            totalCalories={weekTotalCalories}
+            weekRange={selectedWeekRange}
+            totalCalories={weekMetrics.totalCalories}
             dailyTarget={dailyTarget}
-            remainingDaysCount={weekAverages.remaining_days || 0}
+            remainingDaysCount={weekMetrics.averages.remaining_days || 0}
+            isPastWeek={selectedWeekRange.isPastWeek}
           />
 
-          <WeeklyChart chartData={weekChartData} dailyTarget={dailyTarget} />
+          <WeeklyChart chartData={weekMetrics.chartData} dailyTarget={dailyTarget} />
 
           <WeeklyAiReviewCard
-            review={review}
+            mode={aiMode}
+            onModeChange={setAiMode}
+            review={activeReview}
             loading={generatingReview}
             error={reviewError}
-            hasData={weekAverages.logged_days > 0}
+            hasData={activeHasData}
+            hasOverallData={overallMetrics.averages.logged_days > 0}
+            hasWeekReview={Boolean(reviewsByKey[selectedWeekRange.weekStart])}
+            loggedDaysCount={activeLoggedDaysCount}
+            weekRange={selectedWeekRange}
+            weekOffset={weekOffset}
             onGenerate={handleGenerateReview}
+            onGoToPreviousWeek={() => {
+              setWeekOffset(-1);
+              setAiMode('week');
+            }}
           />
 
           <HistoryList
             days={historyDays}
             dailyTarget={dailyTarget}
             onJumpToDate={onJumpToDate}
+            title={historyTitle}
           />
         </>
       )}
